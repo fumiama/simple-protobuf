@@ -15,6 +15,7 @@ struct TEST {
 struct TEST t;
 
 int main(void) {
+    int i;
     t.a = 0xAB;
     t.b = 0xCDEF;
     t.c = 0xCCDDEE;
@@ -25,7 +26,7 @@ int main(void) {
         perror("[SPB] align");
         return EXIT_FAILURE;
     }
-    for(int i = 0; i < 5; i++) {
+    for(i = 0; i < 5; i++) {
         printf("Item %d has aligned size %u\n", i, items_len[i]);
     }
     FILE* fp = fopen("test.sp", "wb");

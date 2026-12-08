@@ -1,8 +1,17 @@
 #if !defined(__FreeBSD__) && !defined(__OpenBSD__) && !defined(__NetBSD__) && !defined(__DragonFly__)
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #endif
+#endif
+#ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE 1
+#endif
+#ifndef _BSD_SOURCE
+#define _BSD_SOURCE 1
+#endif
+#ifndef _DARWIN_C_SOURCE
 #define _DARWIN_C_SOURCE 1
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -32,7 +41,8 @@ static pid_t children[16];
 } } while (0)
 
 static void cleanup(void) {
-    for (size_t i = 0; i < 16; ++i) {
+    size_t i;
+    for (i = 0; i < 16; ++i) {
         if (children[i] > 0) {
             kill(children[i], SIGKILL);
             while (waitpid(children[i], NULL, 0) < 0 && errno == EINTR) {}
@@ -122,16 +132,17 @@ static void check_serialization(void) {
     free(pb);
     CHECK(!fseek(fp, 0, SEEK_SET));
     unsigned char *buf = malloc(sizeof(simple_pb_t) + sizeof(item) + 16);
+    size_t i;
     CHECK(buf);
     memset(buf, 0xa5, sizeof(simple_pb_t) + sizeof(item) + 16);
     CHECK(!read_pb_into_s(fp, (simple_pb_t *)buf, sizeof(simple_pb_t) + 1));
     CHECK(errno == ENOBUFS);
-    for (size_t i = 0; i < sizeof(simple_pb_t) + sizeof(item) + 16; ++i)
+    for (i = 0; i < sizeof(simple_pb_t) + sizeof(item) + 16; ++i)
         CHECK(buf[i] == 0xa5);
     CHECK(!fseek(fp, 0, SEEK_SET));
     pb = read_pb_into_s(fp, (simple_pb_t *)buf, sizeof(simple_pb_t) + sizeof(item));
     CHECK(pb && !memcmp(pb->target, &item, sizeof(item)));
-    for (size_t i = sizeof(simple_pb_t) + sizeof(item);
+    for (i = sizeof(simple_pb_t) + sizeof(item);
          i < sizeof(simple_pb_t) + sizeof(item) + 16; ++i) CHECK(buf[i] == 0xa5);
     CHECK(!fseek(fp, 0, SEEK_SET));
     CHECK(read_pb_into(fp, (simple_pb_t *)buf));
@@ -150,6 +161,7 @@ static void check_serialization(void) {
 }
 
 static void malformed(const unsigned char *data, size_t len) {
+    size_t i;
     FILE *fp = fopen(path, "wb");
     CHECK(fp && fwrite(data, 1, len, fp) == len && !fclose(fp));
     fp = fopen(path, "rb");
@@ -166,11 +178,12 @@ static void malformed(const unsigned char *data, size_t len) {
     CHECK(errno == EINVAL);
     fp = fopen(path, "rb");
     CHECK(fp);
-    for (size_t i = 0; i < len; ++i) CHECK(fgetc(fp) == data[i]);
+    for (i = 0; i < len; ++i) CHECK(fgetc(fp) == data[i]);
     CHECK(fgetc(fp) == EOF && !ferror(fp) && !fclose(fp));
 }
 
 static void check_malformed(void) {
+    size_t i;
     const unsigned char bad[][16] = {
         {1}, {0x80, 0x80, 0x80, 0x80, 0x80},
         {0xff, 0xff, 0xff, 0xff, 0x10},
@@ -179,10 +192,10 @@ static void check_malformed(void) {
         {8, 4, 0, 4, 4, 1}
     };
     const size_t sizes[] = {1, 5, 5, 3, 3, 8, 5, 4, 6};
-    for (size_t i = 0; i < sizeof(sizes) / sizeof(*sizes); ++i)
+    for (i = 0; i < sizeof(sizes) / sizeof(*sizes); ++i)
         malformed(bad[i], sizes[i]);
     const unsigned char valid[] = {8, 4, 1, 'a', 4, 1, 1};
-    for (size_t i = 1; i < sizeof(valid); ++i) malformed(valid, i);
+    for (i = 1; i < sizeof(valid); ++i) malformed(valid, i);
 
     /* Generic decoding allows different layouts; the transaction checks its schema. */
     FILE *fp = fopen(path, "wb");
@@ -222,16 +235,18 @@ static void check_malformed(void) {
 }
 
 static void check_concurrent(void) {
+    size_t i;
     CHECK(!unlink(path));
     simple_pb_lock_t *tx = open_tx(1);
     record item = {{'c', 0, 0, 0}, 0};
     CHECK(!set_pb_lock(tx, 0, &item) && !commit_pb_lock(tx));
     close_pb_lock(tx);
-    for (size_t i = 0; i < 16; ++i) {
+    for (i = 0; i < 16; ++i) {
         pid_t pid = fork();
         CHECK(pid >= 0);
         if (!pid) {
-            for (unsigned j = 0; j < 8; ++j) {
+            unsigned j;
+            for (j = 0; j < 8; ++j) {
                 simple_pb_lock_t *child_tx = open_pb_lock(path, 0, schema, sizeof(record));
                 if (!child_tx) _exit(1);
                 const simple_pb_t *pb = get_pb_lock(child_tx, 0);
@@ -247,7 +262,7 @@ static void check_concurrent(void) {
         }
         children[i] = pid;
     }
-    for (size_t i = 0; i < 16; ++i) {
+    for (i = 0; i < 16; ++i) {
         int status;
         pid_t n;
         do { n = waitpid(children[i], &status, 0); } while (n < 0 && errno == EINTR);

@@ -1,8 +1,17 @@
 #if !defined(__FreeBSD__) && !defined(__OpenBSD__) && !defined(__NetBSD__) && !defined(__DragonFly__)
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #endif
+#endif
+#ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE 1
+#endif
+#ifndef _BSD_SOURCE
+#define _BSD_SOURCE 1
+#endif
+#ifndef _DARWIN_C_SOURCE
 #define _DARWIN_C_SOURCE 1
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -16,8 +25,9 @@
 #include "simple_protobuf.h"
 
 static int read_num(FILE *fp, uint32_t *value) {
+    unsigned i;
     *value = 0;
-    for (unsigned i = 0; i < 5; ++i) {
+    for (i = 0; i < 5; ++i) {
         int c = fgetc(fp);
         if (c == EOF) {
             if (!ferror(fp)) errno = EINVAL;
@@ -156,7 +166,7 @@ static int write_num(FILE *fp, uint32_t value) {
 }
 
 long set_pb(FILE *fp, const uint32_t *items_len, uint32_t size, const void *target) {
-    size_t count;
+    size_t count, i;
     if (!fp || !target) {
         errno = EINVAL;
         return -1;
@@ -165,7 +175,7 @@ long set_pb(FILE *fp, const uint32_t *items_len, uint32_t size, const void *targ
     if (write_num(fp, size)) return -1;
     const unsigned char *data = target;
     uint32_t pos = 0;
-    for (size_t i = 0; i < count; ++i) {
+    for (i = 0; i < count; ++i) {
         uint32_t span = items_len[i], len = span;
         if (len > 1) while (len && !data[pos + len - 1]) --len;
         if (write_num(fp, span) || write_num(fp, len) ||
@@ -177,6 +187,7 @@ long set_pb(FILE *fp, const uint32_t *items_len, uint32_t size, const void *targ
 
 static uint32_t *align_fields(uint32_t size, uint32_t *lengths, uint32_t count,
                               va_list args) {
+    uint32_t i;
     if (!size || !lengths || !count || count > size) {
         errno = EINVAL;
         return NULL;
@@ -187,7 +198,7 @@ static uint32_t *align_fields(uint32_t size, uint32_t *lengths, uint32_t count,
         return NULL;
     }
     uintptr_t end = base + size, previous = base;
-    for (uint32_t i = 0; i + 1 < count; ++i) {
+    for (i = 0; i + 1 < count; ++i) {
         uintptr_t next = (uintptr_t)va_arg(args, void *);
         if (next <= previous || next >= end) {
             errno = EINVAL;
@@ -254,10 +265,11 @@ static char *with_suffix(const char *path, const char *suffix) {
 }
 
 void close_pb_lock(simple_pb_lock_t *tx) {
+    size_t i;
     if (!tx) return;
     int error = errno;
     if (tx->lock_fd >= 0) close(tx->lock_fd);
-    for (size_t i = 0; i < tx->len; ++i) free(tx->items[i]);
+    for (i = 0; i < tx->len; ++i) free(tx->items[i]);
     free(tx->items);
     free(tx->schema);
     free(tx->path);
@@ -502,6 +514,7 @@ int commit_pb_lock(simple_pb_lock_t *tx) {
     }
     int fd = mkstemp(tmp), created = fd >= 0, result = -1;
     FILE *fp = NULL;
+    size_t i;
     if (fd < 0) goto done;
     if (fcntl(fd, F_SETFD, FD_CLOEXEC)) {
         int error = errno;
@@ -516,7 +529,7 @@ int commit_pb_lock(simple_pb_lock_t *tx) {
         errno = error;
         goto done;
     }
-    for (size_t i = 0; i < tx->len; ++i) {
+    for (i = 0; i < tx->len; ++i) {
         if (set_pb(fp, tx->schema, tx->struct_len, tx->items[i]->target) < 0) goto done;
     }
     if (fflush(fp) || fchmod(fd, tx->mode) || fsync(fd)) goto done;
